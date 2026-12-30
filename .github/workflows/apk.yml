@@ -1,0 +1,28 @@
+name: Gerar APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:4.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Godot
+        run: |
+          mkdir -p ~/.config/godot ~/.local/share/godot
+          cp /root/.config/godot/editor_settings-4*.tres ~/.config/godot/
+          ln -s /root/.local/share/godot/export_templates ~/.local/share/godot/export_templates
+      - name: Exportar APK
+        run: |
+          mkdir -p build
+          godot --headless --import || true
+          godot --headless --export-debug "Android" build/zonacinzenta.apk
+          test -f build/zonacinzenta.apk
+      - name: Publicar para download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: build/zonacinzenta.apk
