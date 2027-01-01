@@ -9,6 +9,12 @@ var move_id := -1
 var look_id := -1
 var move_origin := Vector2.ZERO
 var move_vec := Vector2.ZERO
+var pai: Node3D
+
+# Descida do Corpo da Guarda ate os mastros (ajustar aqui)
+const INCLINACAO := 10.0
+const DESCIDA_INICIO := -14.0
+const DESCIDA_FIM := -64.0
 
 const BRANCO := Color(0.86, 0.85, 0.81)
 const AZUL := Color(0.08, 0.22, 0.55)
@@ -19,6 +25,7 @@ const CONCRETO := Color(0.55, 0.54, 0.50)
 const AMARELO := Color(0.95, 0.75, 0.05)
 
 func _ready() -> void:
+	pai = self
 	_luz()
 	_mapa()
 	_jogador()
@@ -40,7 +47,7 @@ func _caixa(pos: Vector3, tam: Vector3, cor: Color, solido := true, giro := 0.0)
 	mi.material_override = _mat(cor)
 	mi.position = pos
 	mi.rotation_degrees.y = giro
-	add_child(mi)
+	pai.add_child(mi)
 	if solido:
 		var corpo := StaticBody3D.new()
 		var col := CollisionShape3D.new()
@@ -50,7 +57,7 @@ func _caixa(pos: Vector3, tam: Vector3, cor: Color, solido := true, giro := 0.0)
 		corpo.add_child(col)
 		mi.add_child(corpo)
 
-func _texto(t: String, pos: Vector3, tamanho: int, cor := Color.BLACK) -> void:
+func _texto(t: String, pos: Vector3, tamanho: int, cor := Color.BLACK, giro := 0.0) -> void:
 	var l := Label3D.new()
 	l.text = t
 	l.font_size = tamanho
@@ -58,7 +65,8 @@ func _texto(t: String, pos: Vector3, tamanho: int, cor := Color.BLACK) -> void:
 	l.modulate = cor
 	l.outline_size = 0
 	l.position = pos
-	add_child(l)
+	l.rotation_degrees.y = giro
+	pai.add_child(l)
 
 func _luz() -> void:
 	var sol := DirectionalLight3D.new()
@@ -80,30 +88,62 @@ func _luz() -> void:
 	add_child(we)
 
 func _mapa() -> void:
-	# chao, rua, rotatoria e alameda
-	_caixa(Vector3(0, -0.5, -80), Vector3(200, 1, 320), GRAMA)
+	var queda := (DESCIDA_INICIO - DESCIDA_FIM) * tan(deg_to_rad(INCLINACAO))
+	# parte alta: frente do quartel e Corpo da Guarda
+	_caixa(Vector3(0, -0.5, (80.0 + DESCIDA_INICIO) / 2.0), Vector3(200, 1, 80.0 - DESCIDA_INICIO), GRAMA)
 	_caixa(Vector3(0, 0.01, 34), Vector3(80, 0.02, 22), ASFALTO, false)
 	_caixa(Vector3(0, 0.12, 30), Vector3(7, 0.22, 7), GRAMA, false, 45)
-	_caixa(Vector3(0, 0.02, -36), Vector3(8, 0.02, 118), ASFALTO, false)
-	_caixa(Vector3(-5, 0.03, -48), Vector3(2, 0.04, 90), CONCRETO, false)
-	_caixa(Vector3(5, 0.03, -48), Vector3(2, 0.04, 90), CONCRETO, false)
+	_caixa(Vector3(0, 0.02, (23.0 + DESCIDA_INICIO) / 2.0), Vector3(4, 0.02, 23.0 - DESCIDA_INICIO), ASFALTO, false)
+	# descida
+	_rampa(0.0, 200.0, 1.0, 0.0, GRAMA, true)
+	_rampa(0.0, 8.0, 0.02, 0.03, ASFALTO, false)
+	_rampa(-5.0, 2.0, 0.02, 0.05, CONCRETO, false)
+	_rampa(5.0, 2.0, 0.02, 0.05, CONCRETO, false)
 	_corpo_da_guarda()
-	_alojamento_e_cadeia()
+	_alojamento_soldados()
+	_cadeia_e_sargento()
+	# parte baixa: mastros e pavilhoes
+	pai = Node3D.new()
+	pai.position.y = -queda
+	add_child(pai)
+	_caixa(Vector3(0, -0.5, (DESCIDA_FIM - 240.0) / 2.0), Vector3(200, 1, DESCIDA_FIM + 240.0), GRAMA)
+	_caixa(Vector3(0, 0.02, (DESCIDA_FIM - 95.0) / 2.0), Vector3(8, 0.02, DESCIDA_FIM + 95.0), ASFALTO, false)
 	_bifurcacao_e_mastros()
 	_pavilhao_comando()
-	# dois pavilhoes ao fundo
 	for x in [-24.0, 24.0]:
 		_caixa(Vector3(x, 5, -180), Vector3(34, 10, 30), BRANCO)
 		_caixa(Vector3(x, 0.8, -164.9), Vector3(34, 1.6, 0.2), AZUL, false)
+	pai = self
+
+func _rampa(x: float, largura: float, espessura: float, altura: float, cor: Color, solido: bool) -> void:
+	var a := deg_to_rad(INCLINACAO)
+	var trecho := DESCIDA_INICIO - DESCIDA_FIM
+	var meio := Vector3(x, -trecho * tan(a) / 2.0 + altura, (DESCIDA_INICIO + DESCIDA_FIM) / 2.0)
+	var normal := Vector3(0, cos(a), -sin(a))
+	_caixa(meio - normal * (espessura / 2.0), Vector3(largura, espessura, trecho / cos(a)), cor, solido)
+	var peca := pai.get_child(pai.get_child_count() - 1) as Node3D
+	peca.rotation.x = -a
 
 func _corpo_da_guarda() -> void:
 	for lado in [-1.0, 1.0]:
 		var x: float = lado * 7.0
-		_caixa(Vector3(x, 2.5, 0), Vector3(10, 5, 5), BRANCO)
+		var fora: float = lado * 11.85
+		var dentro: float = lado * 2.15
+		# paredes: frente, fundo, lateral e passagem (com porta)
+		_caixa(Vector3(x, 2.5, 2.35), Vector3(10, 5, 0.3), BRANCO)
+		_caixa(Vector3(x, 2.5, -6.35), Vector3(10, 5, 0.3), BRANCO)
+		_caixa(Vector3(fora, 2.5, -2), Vector3(0.3, 5, 8.4), BRANCO)
+		_caixa(Vector3(dentro, 2.5, -0.15), Vector3(0.3, 5, 5.3), BRANCO)
+		_caixa(Vector3(dentro, 2.5, -5.35), Vector3(0.3, 5, 1.7), BRANCO)
+		_caixa(Vector3(dentro, 3.65, -3.65), Vector3(0.3, 2.7, 1.7), BRANCO)
 		_caixa(Vector3(x, 0.55, 2.55), Vector3(10, 1.1, 0.1), AZUL, false)
 		_caixa(Vector3(x, 1.18, 2.56), Vector3(10, 0.14, 0.1), VERMELHO, false)
 		for i in range(6):
-			_caixa(Vector3(x - 4.5 + i * 1.8, 5.35, 2.2), Vector3(0.9, 0.7, 0.6), BRANCO, false)
+			_caixa(Vector3(x - 4.5 + i * 1.8, 5.5, 2.2), Vector3(0.9, 0.7, 0.6), BRANCO)
+		# muretas do telhado
+		_caixa(Vector3(fora, 5.65, -2), Vector3(0.3, 1.0, 9), BRANCO)
+		_caixa(Vector3(x, 5.65, -6.35), Vector3(10, 1.0, 0.3), BRANCO)
+		_caixa(Vector3(x, 5.3, 2.35), Vector3(10, 0.3, 0.3), BRANCO)
 		# guaritas embutidas na passagem
 		_caixa(Vector3(lado * 1.98, 1.6, 0), Vector3(0.06, 1.1, 1.4), ASFALTO, false)
 		# cancelas
@@ -114,27 +154,89 @@ func _corpo_da_guarda() -> void:
 		# cerca azul
 		_caixa(Vector3(lado * 27, 1.1, 0), Vector3(30, 2.2, 0.15), AZUL)
 		_caixa(Vector3(lado * 27, 2.3, 0), Vector3(30, 0.2, 0.2), VERMELHO, false)
-	_caixa(Vector3(0, 4.3, 0), Vector3(4, 1.4, 5), BRANCO)
-	_caixa(Vector3(-8, 6.4, 0), Vector3(2.5, 2.8, 2.5), AZUL, false)
+	# telhado: direita inteira; esquerda com vao da escada
+	_caixa(Vector3(7, 5.0, -2), Vector3(10, 0.3, 9), CONCRETO)
+	_caixa(Vector3(-10.95, 5.0, -2), Vector3(2.1, 0.3, 9), CONCRETO)
+	_caixa(Vector3(-4.05, 5.0, -2), Vector3(4.1, 0.3, 9), CONCRETO)
+	_caixa(Vector3(-8, 5.0, -5.2), Vector3(3.8, 0.3, 2.6), CONCRETO)
+	_caixa(Vector3(-8, 5.0, 1.2), Vector3(3.8, 0.3, 2.6), CONCRETO)
+	_caixa(Vector3(0, 4.375, -2), Vector3(4, 1.55, 9), BRANCO)
+	_guarita_do_telhado(Vector3(-4.2, 5.15, -0.5))
 	_texto("ARSENAL DE GUERRA", Vector3(0, 4.3, 2.56), 40)
 	_texto("AGSP", Vector3(-7, 3.0, 2.56), 180)
 
-func _alojamento_e_cadeia() -> void:
-	# alojamento (esquerda): paredes com porta aberta, beliches dentro
-	_caixa(Vector3(-20, 1.7, -16), Vector3(0.3, 3.4, 12), BRANCO)
-	_caixa(Vector3(-15, 1.7, -22), Vector3(10, 3.4, 0.3), BRANCO)
-	_caixa(Vector3(-15, 1.7, -10), Vector3(10, 3.4, 0.3), BRANCO)
-	_caixa(Vector3(-10, 1.7, -19.5), Vector3(0.3, 3.4, 5), BRANCO)
-	_caixa(Vector3(-10, 1.7, -12.5), Vector3(0.3, 3.4, 5), BRANCO)
-	_caixa(Vector3(-15, 3.55, -16), Vector3(10.5, 0.3, 12.5), CONCRETO)
-	for z in [-20.0, -17.0, -14.0]:
-		for y in [0.45, 1.45]:
-			_caixa(Vector3(-18.8, y, z), Vector3(2.0, 0.18, 0.9), GRAMA)
-	# cadeia e sala do comandante da guarda (direita)
-	_caixa(Vector3(15, 1.7, -16), Vector3(10, 3.4, 12), BRANCO)
-	for z in [-20.0, -17.5, -15.0]:
-		for i in range(5):
-			_caixa(Vector3(9.95, 1.8, z - 0.5 + i * 0.25), Vector3(0.05, 1.0, 0.05), ASFALTO, false)
+func _guarita_do_telhado(p: Vector3) -> void:
+	for dx in [-1.15, 1.15]:
+		for dz in [-1.15, 1.15]:
+			_caixa(p + Vector3(dx, 1.2, dz), Vector3(0.15, 2.4, 0.15), AZUL)
+	_caixa(p + Vector3(0, 0.55, 1.15), Vector3(2.4, 1.1, 0.1), AZUL)
+	_caixa(p + Vector3(-1.15, 0.55, 0), Vector3(0.1, 1.1, 2.4), AZUL)
+	_caixa(p + Vector3(1.15, 0.55, 0), Vector3(0.1, 1.1, 2.4), AZUL)
+	_caixa(p + Vector3(0, 2.5, 0), Vector3(2.8, 0.2, 2.8), AZUL)
+
+func _alojamento_soldados() -> void:
+	# esquerda de quem entra: beliches, armarios, mesa do plantao e escada
+	for z in [-4.8, -2.0, 0.8]:
+		for y in [0.45, 1.6]:
+			_caixa(Vector3(-11.1, y, z), Vector3(0.9, 0.18, 2.0), GRAMA)
+		for dz in [-0.95, 0.95]:
+			_caixa(Vector3(-10.7, 0.95, z + dz), Vector3(0.08, 1.9, 0.08), ASFALTO)
+	for i in range(4):
+		_caixa(Vector3(-5.6 + i * 0.7, 1.0, 1.95), Vector3(0.65, 2.0, 0.5), CONCRETO)
+	_caixa(Vector3(-3.4, 0.75, -0.8), Vector3(0.8, 0.08, 1.4), Color(0.35, 0.2, 0.1))
+	_escada_espiral(Vector3(-8, 0, -2), 5.15)
+	_texto("ALOJ. SD DA GUARDA", Vector3(-1.98, 2.6, -3.65), 24, Color.BLACK, 90.0)
+
+func _escada_espiral(centro: Vector3, altura: float) -> void:
+	var voltas := 1.25
+	var passos := 40
+	var faces := PackedVector3Array()
+	for i in range(passos):
+		var a0 := TAU * voltas * i / passos
+		var a1 := TAU * voltas * (i + 1) / passos
+		var y0 := altura * i / passos
+		var y1 := altura * (i + 1) / passos
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		var p0 := centro + d0 * 0.2 + Vector3(0, y0, 0)
+		var p1 := centro + d0 * 1.8 + Vector3(0, y0, 0)
+		var p2 := centro + d1 * 1.8 + Vector3(0, y1, 0)
+		var p3 := centro + d1 * 0.2 + Vector3(0, y1, 0)
+		faces.append_array([p0, p1, p2, p0, p2, p3])
+		# degrau visivel
+		var am := (a0 + a1) / 2.0
+		var pos := centro + Vector3(cos(am), 0, sin(am)) * 1.0 + Vector3(0, (y0 + y1) / 2.0 - 0.04, 0)
+		_caixa(pos, Vector3(1.6, 0.08, 0.32), CONCRETO, false, -rad_to_deg(am))
+	# a colisao e uma rampa lisa para subir sem travar nos degraus
+	var corpo := StaticBody3D.new()
+	var col := CollisionShape3D.new()
+	var forma := ConcavePolygonShape3D.new()
+	forma.backface_collision = true
+	forma.set_faces(faces)
+	col.shape = forma
+	corpo.add_child(col)
+	add_child(corpo)
+	_caixa(centro + Vector3(0, altura / 2.0, 0), Vector3(0.45, altura, 0.45), ASFALTO)
+	# patamar de chegada no telhado
+	_caixa(centro + Vector3(-0.95, altura - 0.1, 0.95), Vector3(1.9, 0.2, 1.9), CONCRETO)
+
+func _cadeia_e_sargento() -> void:
+	# direita de quem entra: quarto do Sgt comandante e, ao fundo dele, a cela
+	for i in range(34):
+		var z := -6.1 + i * 0.25
+		if z > -4.3 and z < -3.0:
+			continue
+		_caixa(Vector3(7.5, 1.6, z), Vector3(0.06, 3.2, 0.06), ASFALTO)
+	_caixa(Vector3(7.5, 3.25, -2), Vector3(0.12, 0.12, 8.4), ASFALTO, false)
+	_caixa(Vector3(10.9, 0.45, -1.0), Vector3(1.2, 0.18, 2.0), CONCRETO)
+	_caixa(Vector3(3.6, 0.45, 1.4), Vector3(2.0, 0.18, 0.9), GRAMA)
+	_caixa(Vector3(5.8, 0.75, 0.2), Vector3(1.4, 0.08, 0.8), Color(0.35, 0.2, 0.1))
+	# janela gradeada da cela na fachada
+	_caixa(Vector3(9.8, 2.2, 2.52), Vector3(1.6, 1.1, 0.04), ASFALTO, false)
+	for i in range(7):
+		_caixa(Vector3(9.1 + i * 0.23, 2.2, 2.57), Vector3(0.04, 1.1, 0.04), CONCRETO, false)
+	_texto("SGT CMT DA GUARDA", Vector3(1.98, 2.6, -3.65), 24, Color.BLACK, -90.0)
+
 
 func _bifurcacao_e_mastros() -> void:
 	_caixa(Vector3(-7.5, 0.025, -112), Vector3(7, 0.02, 40), ASFALTO, false, 20)
@@ -167,7 +269,7 @@ func _pavilhao_comando() -> void:
 		l.modulate = Color.BLACK
 		l.position = Vector3(15.85, 6.6, z)
 		l.rotation_degrees.y = -90
-		add_child(l)
+		pai.add_child(l)
 
 func _jogador() -> void:
 	player = CharacterBody3D.new()
@@ -184,6 +286,8 @@ func _jogador() -> void:
 	camera.far = 260
 	player.add_child(camera)
 	player.position = Vector3(0, 0.1, 42)
+	player.floor_max_angle = deg_to_rad(50)
+	player.floor_snap_length = 0.5
 	add_child(player)
 
 func _hud() -> void:
@@ -227,4 +331,4 @@ func _physics_process(delta: float) -> void:
 	player.move_and_slide()
 
 func _process(_delta: float) -> void:
-	hud.text = "FPS: %d   (teste tecnico 1)" % Engine.get_frames_per_second()
+	hud.text = "FPS: %d   (teste tecnico 2)" % Engine.get_frames_per_second()
